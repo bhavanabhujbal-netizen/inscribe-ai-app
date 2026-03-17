@@ -1,0 +1,122 @@
+name: Build Inscribe AI
+
+on:
+  push:
+    tags:
+      - 'v*'        # triggers on: git tag v1.0.0 && git push --tags
+  workflow_dispatch:  # allows manual trigger from GitHub Actions tab
+
+permissions:
+  contents: write   # needed to create releases
+
+jobs:
+
+  # ── Windows build (.exe installer) ──────────────────────────
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows app
+        run: npm run build:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inscribe-ai-windows
+          path: dist/*.exe
+
+  # ── macOS build (.dmg) ──────────────────────────────────────
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build macOS app
+        run: npm run build:mac
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inscribe-ai-mac
+          path: dist/*.dmg
+
+  # ── Publish GitHub Release with download links ───────────────
+  release:
+    needs: [build-windows, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: inscribe-ai-windows
+          path: ./artifacts/windows
+
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: inscribe-ai-mac
+          path: ./artifacts/mac
+
+      - name: Get tag name
+        id: tag
+        run: echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: "Inscribe AI ${{ steps.tag.outputs.tag }}"
+          body: |
+            ## Inscribe AI ${{ steps.tag.outputs.tag }}
+
+            ### 📥 Download
+
+            | Platform | File | Notes |
+            |----------|------|-------|
+            | 🪟 Windows | `Inscribe-AI-Setup-*.exe` | Run the installer |
+            | 🍎 macOS | `Inscribe-AI-*.dmg` | Open and drag to Applications |
+
+            ### 🚀 What's new
+            - Train your own AI locally — no ML expertise needed
+            - Fine-tune GPT-2, TinyLlama, Phi-2, Qwen and more
+            - RAG knowledge base — instant, no training needed
+            - Works completely offline after install
+
+            ### ⚙️ Requirements
+            - **Python 3.9+** must be installed ([python.org](https://python.org))
+            - 4GB+ RAM
+            - Windows 10+ or macOS 11+
+
+            > First launch installs Python packages automatically (~2 min)
+          files: |
+            ./artifacts/windows/*.exe
+            ./artifacts/mac/*.dmg
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
